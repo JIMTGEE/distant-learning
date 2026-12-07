@@ -1,26 +1,66 @@
 # Distant Learning
 
-PHP 8.1+ / MySQL 8 (or MariaDB 10.6+). No framework, no Composer needed.
+A PHP 8.1+ learning platform backed by PostgreSQL. It has no framework or Composer dependencies and can run on Render with a Supabase PostgreSQL database.
 
-## Setup
-```bash
-cp .env.example .env              # edit DB_* values
-mysql -u root -p -e "CREATE DATABASE distant_learning CHARACTER SET utf8mb4"
-mysql -u root -p distant_learning < database/schema.sql
-php bin/create-admin.php you@example.com "Your Name"
-php -S localhost:8000 -t public   # set APP_URL=http://localhost:8000 in .env
-```
-In production, point the web root at `public/` only. Keep `.env`, `src/`, `config/` and `database/` outside it.
+## Run locally
+
+1. Create a PostgreSQL database and apply the schema:
+
+   ```bash
+   psql "$DATABASE_URL" -f database/schema.sql
+   ```
+
+2. Copy `.env.example` to `.env` and set your database connection. For a Supabase database, use its PostgreSQL connection string and include `sslmode=require`.
+
+3. Start the PHP development server:
+
+   ```bash
+   php -S localhost:8000 -t public
+   ```
+
+4. Create an administrator account:
+
+   ```bash
+   php bin/create-admin.php you@example.com "Your Name"
+   ```
+
+   Enter a password of at least 10 characters when prompted.
+
+## Deploy to Supabase and Render
+
+1. Create a Supabase project. In **Project Settings → Database**, copy a PostgreSQL connection string. Use the direct connection host/port, or the session pooler if your network requires it; ensure the URL includes `sslmode=require`. Keep the database password private.
+2. In the Supabase SQL Editor (or with `psql`), run `database/schema.sql` once against the new, empty database. This creates the tables and seed catalogue. This schema is PostgreSQL-specific; existing MySQL records are not automatically migrated.
+3. In Render, choose **New → Blueprint**, connect this repository, and deploy using `render.yaml` (or create a Docker Web Service for this repository). The Docker image serves only `public/` and includes PHP's `pdo_pgsql` extension.
+4. In the Render service environment, set `DATABASE_URL` to the Supabase PostgreSQL connection string. Render sets `RENDER_EXTERNAL_URL`; the app uses it for links unless you explicitly set `APP_URL`. Keep credentials in Render's environment settings—never commit them.
+5. After deployment, open the Render Shell and create the administrator:
+
+   ```bash
+   php bin/create-admin.php admin@example.com "Site Admin"
+   ```
+
+   Type a strong password when prompted. The health endpoint is `/health.php`.
+
+### Environment variables
+
+- `DATABASE_URL` — PostgreSQL URL, for example `postgresql://postgres:<password>@<host>:5432/postgres?sslmode=require`.
+- `APP_ENV` — set to `production` on Render.
+- `APP_URL` — optional override; Render's `RENDER_EXTERNAL_URL` is used when omitted.
+
+Alternatively, configure separate `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, and `DB_SSLMODE` values. The default SSL mode is `require`.
 
 ## Structure
+
 ```
-config/app.php        settings + the navigation map (edit nav here)
-src/bootstrap.php     env, session, autoload
-src/Auth.php          register, sign in, roles, under-13 guardian consent
-src/Database.php      PDO wrapper
-src/helpers.php       e(), url(), CSRF, flash messages, log_activity()
-templates/            header, footer, coming_soon placeholder
-public/               index.php (home), login/register/logout, one file per nav section
-database/schema.sql   all tables + seed subjects, levels, badges
+config/app.php        settings + navigation map
+src/bootstrap.php     environment, sessions and autoload
+src/Auth.php          registration, sign-in, roles and guardian consent
+src/Database.php      PostgreSQL PDO connection and query helpers
+templates/            shared page templates
+public/               web document root and PHP pages
+bin/create-admin.php  CLI administrator setup
+ database/schema.sql  PostgreSQL tables, constraints and seed data
+Dockerfile            Render PHP/Apache image
+render.yaml           Render Blueprint configuration
 ```
-Placeholder pages (learn, tutor, games, community, live, challenges, profile) use `templates/coming_soon.php`; replace each as you build it.
+
+Placeholder pages (learn, tutor, games, community, live, challenges, profile) use `templates/coming_soon.php`; replace each as features are built.

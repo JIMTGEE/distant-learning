@@ -10,6 +10,12 @@ if (is_file($envFile)) {
         $_ENV[trim($k)] = trim($v, " \t\"'");
     }
 }
+// Populate known settings from the process environment (Render/Docker) when PHP's
+// variables_order does not include environment variables in $_ENV.
+foreach (['APP_NAME', 'APP_ENV', 'APP_URL', 'RENDER_EXTERNAL_URL', 'DATABASE_URL', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'DB_SSLMODE'] as $key) {
+    $value = getenv($key);
+    if (!isset($_ENV[$key]) && $value !== false) $_ENV[$key] = $value;
+}
 $GLOBALS['config'] = require ROOT . '/config/app.php';
 if ($GLOBALS['config']['env'] !== 'production') { ini_set('display_errors', '1'); error_reporting(E_ALL); }
 
@@ -17,5 +23,7 @@ require ROOT . '/src/helpers.php';
 require ROOT . '/src/Database.php';
 require ROOT . '/src/Auth.php';
 
-session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => $isHttps]);
 session_start();

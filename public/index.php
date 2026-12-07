@@ -3,7 +3,7 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 
 // Subjects and levels come from the database; fall back to a static list so the page still renders before setup.
 try {
-    $subjects = Database::all('SELECT slug,name,emoji FROM subjects WHERE is_active=1 ORDER BY sort_order');
+    $subjects = Database::all('SELECT slug,name,emoji FROM subjects WHERE is_active=TRUE ORDER BY sort_order');
     $levels   = Database::all('SELECT name FROM levels ORDER BY id');
 } catch (Throwable $e) { $subjects = $levels = []; }
 if (!$subjects) $subjects = [

@@ -7,8 +7,8 @@ final class Auth {
         static $cache = null;
         if ($cache === null && self::check()) {
             $cache = Database::one(
-                'SELECT u.id,u.email,u.role,p.display_name,p.avatar,p.theme,p.points,p.level_id
-                   FROM users u JOIN profiles p ON p.user_id=u.id WHERE u.id=? AND u.status="active"',
+                "SELECT u.id,u.email,u.role,p.display_name,p.avatar,p.theme,p.points,p.level_id
+                   FROM users u JOIN profiles p ON p.user_id=u.id WHERE u.id=? AND u.status='active'",
                 [self::id()]
             );
             if (!$cache) self::logout();
@@ -25,7 +25,7 @@ final class Auth {
         if ($u['consent_status'] === 'pending') return 'A parent or guardian still needs to approve this account.';
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
-        Database::pdo()->prepare('UPDATE users SET last_login_at=NOW() WHERE id=?')->execute([$u['id']]);
+        Database::pdo()->prepare('UPDATE users SET last_login_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$u['id']]);
         log_activity('auth', 'Signed in', (int)$u['id']);
         return null;
     }
@@ -51,14 +51,20 @@ final class Auth {
         $consent = $age < 13 ? 'pending' : 'not_required';
         $pdo = Database::pdo();
         $pdo->beginTransaction();
-        $pdo->prepare('INSERT INTO users (email,password_hash,date_of_birth,guardian_email,consent_status) VALUES (?,?,?,?,?)')
-            ->execute([$email, password_hash($pass, PASSWORD_DEFAULT), $dob->format('Y-m-d'), $age < 13 ? $guard : null, $consent]);
-        $uid = (int)$pdo->lastInsertId();
-        $pdo->prepare('INSERT INTO profiles (user_id,display_name,reading_level) VALUES (?,?,?)')->execute([$uid, $name, $level]);
-        if (!empty($d['interest'])) {
-            $pdo->prepare('INSERT IGNORE INTO user_interests (user_id,subject_id) SELECT ?, id FROM subjects WHERE slug=?')->execute([$uid, $d['interest']]);
+        try {
+            $insertUser = $pdo->prepare('INSERT INTO users (email,password_hash,date_of_birth,guardian_email,consent_status) VALUES (?,?,?,?,?) RETURNING id');
+            $insertUser->execute([$email, password_hash($pass, PASSWORD_DEFAULT), $dob->format('Y-m-d'), $age < 13 ? $guard : null, $consent]);
+            $uid = (int)$insertUser->fetchColumn();
+            $pdo->prepare('INSERT INTO profiles (user_id,display_name,reading_level) VALUES (?,?,?)')->execute([$uid, $name, $level]);
+            if (!empty($d['interest'])) {
+                $pdo->prepare('INSERT INTO user_interests (user_id,subject_id) SELECT ?, id FROM subjects WHERE slug=? ON CONFLICT (user_id,subject_id) DO NOTHING')
+                    ->execute([$uid, $d['interest']]);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
-        $pdo->commit();
         log_activity('auth', 'New learner registered', $uid);
 
         if ($consent === 'pending') return 'PENDING';
